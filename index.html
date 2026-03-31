@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Deltarune Boss - FASE FINAL</title>
+    <style>
+        body { background: #000; color: white; font-family: 'Courier New', monospace; text-align: center; margin: 0; overflow: hidden; touch-action: none; }
+        #game-container { width: 100vw; height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        
+        #boss-sprite { width: 100px; height: 100px; margin-bottom: 10px; position: relative; transition: 0.5s; border: 4px solid #fff; }
+        .estrela { background: #ff99aa; border-radius: 50%; }
+        .cavaleiro { background: #555; clip-path: polygon(50% 0%, 100% 100%, 0% 100%); }
+        .espanto { background: #fff; border-radius: 20%; position: relative; }
+        .espanto::before { content: '●'; color: purple; position: absolute; left: 15px; top: 20px; font-size: 25px; }
+        .espanto::after { content: '●'; color: yellow; position: absolute; right: 15px; top: 20px; font-size: 25px; }
+        
+        .hp-label { font-size: 14px; margin-bottom: 5px; color: #ff8000; }
+        .hp-bar-container { width: 250px; height: 15px; background: #444; border: 2px solid #fff; margin-bottom: 10px; }
+        .hp-fill { height: 100%; transition: 0.3s; }
+        #boss-hp-fill { background: lime; width: 100%; }
+        #player-hp-fill { background: #ffff00; width: 100%; }
+
+        #battle-box { width: 280px; height: 220px; border: 5px solid #fff; position: relative; background: #000; overflow: hidden; }
+        #heart { width: 16px; height: 16px; background: red; position: absolute; left: 130px; top: 100px; 
+                 clip-path: polygon(50% 0%, 100% 35%, 80% 100%, 50% 80%, 20% 100%, 0% 35%); z-index: 10; }
+        
+        .bullet { position: absolute; }
+        .star-bullet { width: 12px; height: 12px; background: #fff; clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); }
+        .sword-bullet { width: 4px; height: 25px; background: cyan; }
+        .head-bullet { width: 20px; height: 20px; background: #eee; border-radius: 50%; border: 2px solid #333; }
+        .pipis { width: 10px; height: 14px; background: #00ffff; border-radius: 50%; border: 1px solid #005555; }
+
+        #ui { margin-top: 15px; }
+        button { padding: 12px 15px; background: #000; color: #ff8000; border: 2px solid #ff8000; font-size: 14px; margin: 5px; font-weight: bold; }
+        button:disabled { border-color: #333; color: #333; opacity: 0.5; }
+        #msg { height: 20px; color: yellow; margin-top: 10px; font-size: 14px; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    <div class="hp-label" id="boss-name">PATRICK PIXEL</div>
+    <div class="hp-bar-container"><div id="boss-hp-fill" class="hp-fill"></div></div>
+    
+    <div id="boss-sprite" class="estrela"></div>
+
+    <div id="battle-box">
+        <div id="heart"></div>
+    </div>
+
+    <div class="hp-label" style="margin-top:10px;">KRIS HP: <span id="hp-text">100</span>/100</div>
+    <div class="hp-bar-container"><div id="player-hp-fill" class="hp-fill"></div></div>
+
+    <div id="ui">
+        <button id="btn-attack" onclick="playerAttack()">[ ATACAR ]</button>
+        <button id="btn-heal" onclick="playerHeal()">[ CURAR ]</button>
+        <div id="msg">Derrote-os!</div>
+    </div>
+</div>
+
+<script>
+    const heart = document.getElementById('heart');
+    const box = document.getElementById('battle-box');
+    const bossHpFill = document.getElementById('boss-hp-fill');
+    const playerHpFill = document.getElementById('player-hp-fill');
+    const hpText = document.getElementById('hp-text');
+    const btnAttack = document.getElementById('btn-attack');
+    const btnHeal = document.getElementById('btn-heal');
+    const msg = document.getElementById('msg');
+    const bossSprite = document.getElementById('boss-sprite');
+    const bossName = document.getElementById('boss-name');
+
+    let bossHp = 100, playerHp = 100, currentPhase = 1;
+    let isDefense = false, canHeal = true, invencible = false;
+    let heartX = 130, heartY = 100;
+    let audioCtx = null;
+
+    function playSound(freq, type, duration) {
+        if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        let osc = audioCtx.createOscillator();
+        let gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + duration);
+    }
+
+    document.addEventListener('touchmove', (e) => {
+        if (!isDefense) return;
+        const rect = box.getBoundingClientRect();
+        heartX = e.touches[0].clientX - rect.left - 8;
+        heartY = e.touches[0].clientY - rect.top - 8;
+        heartX = Math.max(0, Math.min(heartX, 264));
+        heartY = Math.max(0, Math.min(heartY, 204));
+        heart.style.left = heartX + 'px'; heart.style.top = heartY + 'px';
+    });
+
+    function spawnBullet() {
+        if(!isDefense) return;
+        const b = document.createElement('div');
+        b.className = 'bullet ' + (currentPhase === 1 ? 'star-bullet' : currentPhase === 2 ? 'sword-bullet' : 'head-bullet');
+        let startX = Math.random() * 250;
+        b.style.left = startX + 'px'; b.style.top = '-25px';
+        box.appendChild(b);
+
+        let speedY = currentPhase === 3 ? 5 : currentPhase === 2 ? 7 : 4;
+        let posY = -25;
+
+        const anim = setInterval(() => {
+            posY += speedY;
+            b.style.top = posY + 'px';
+            const bRect = b.getBoundingClientRect(), hRect = heart.getBoundingClientRect();
+
+            if (!invencible && !(bRect.right < hRect.left || bRect.left > hRect.right || bRect.bottom < hRect.top || bRect.top > hRect.bottom)) {
+                if(currentPhase === 3) {
+                    explodePipis(parseFloat(b.style.left), posY);
+                    b.remove(); clearInterval(anim);
+                }
+                takeDamage(currentPhase === 1 ? 20 : currentPhase === 2 ? 30 : 40);
+            }
+            if (posY > 250 || !isDefense) { clearInterval(anim); b.remove(); }
+        }, 20);
+    }
+
+    function explodePipis(x, y) {
+        for(let i=0; i<5; i++) {
+            const p = document.createElement('div');
+            p.className = 'bullet pipis';
+            p.style.left = x + 'px'; p.style.top = y + 'px';
+            box.appendChild(p);
+            let vx = (Math.random()-0.5)*10, vy = (Math.random()-0.5)*10;
+            let px = x, py = y;
+            const pAnim = setInterval(() => {
+                px += vx; py += vy;
+                p.style.left = px + 'px'; p.style.top = py + 'px';
+                const pRect = p.getBoundingClientRect(), hRect = heart.getBoundingClientRect();
+                if(!invencible && !(pRect.right<hRect.left || pRect.left>hRect.right || pRect.bottom<hRect.top || pRect.top>hRect.bottom)) {
+                    takeDamage(15);
+                }
+                if(py > 250 || py < -20 || px > 280 || px < -20) { clearInterval(pAnim); p.remove(); }
+            }, 30);
+        }
+    }
+
+    function takeDamage(dmg) {
+        invencible = true; playerHp -= dmg;
+        if(playerHp < 0) playerHp = 0;
+        updateUI(); playSound(80, 'sawtooth', 0.2);
+        heart.style.background = "white";
+        if(playerHp <= 0) { alert("GAME OVER!"); location.reload(); }
+        setTimeout(() => { heart.style.background = "red"; invencible = false; }, 600);
+    }
+
+    function playerHeal() {
+        if(isDefense || !canHeal) return;
+        playerHp = Math.min(100, playerHp + 50);
+        canHeal = false; btnHeal.disabled = true;
+        updateUI(); playSound(500, 'sine', 0.3);
+        msg.innerText = "Curado!"; setTimeout(startDefense, 1000);
+    }
+
+    function playerAttack() {
+        if(isDefense) return;
+        playSound(300, 'square', 0.1);
+        bossHp -= (currentPhase === 3 ? 15 : 25);
+        bossHpFill.style.width = Math.max(0, bossHp) + "%";
+        if (bossHp <= 0) {
+            if (currentPhase === 1) nextPhase(2, "CAVALEIRO NEGRO", "cavaleiro");
+            else if (currentPhase === 2) nextPhase(3, "ESPANTO", "espanto");
+            else { msg.innerText = "VOCÊ DERROTOU O ESPANTO!"; bossSprite.style.display="none"; }
+        } else { setTimeout(startDefense, 800); }
+    }
+
+    function updateUI() { playerHpFill.style.width = playerHp + "%"; hpText.innerText = playerHp; }
+
+    function startDefense() {
+        isDefense = true; btnAttack.disabled = btnHeal.disabled = true;
+        msg.innerText = "DESVIE!";
+        let count = 0;
+        const timer = setInterval(() => {
+            spawnBullet(); count++;
+            if(count > 30) { 
+                clearInterval(timer); 
+                setTimeout(() => { isDefense = false; btnAttack.disabled = false; if(canHeal) btnHeal.disabled = false; msg.innerText = "Sua vez!"; }, 1000);
+            }
+        }, currentPhase === 3 ? 200 : 350);
+    }
+
+    function nextPhase(p, name, style) {
+        currentPhase = p; bossHp = 100; bossHpFill.style.width = "100%";
+        bossName.innerText = name; bossSprite.className = style;
+        canHeal = true; btnHeal.disabled = false; // Reset da cura na nova fase
+        msg.innerText = "O " + name + " chegou!";
+        setTimeout(startDefense, 2000);
+    }
+</script>
+</body>
+</html>
